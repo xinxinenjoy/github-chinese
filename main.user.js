@@ -516,6 +516,12 @@
         'marketplace', 'apps', 'account', 'projects', 'redeem', 'discussions', 'collections',
         'sponsors', 'sponsoring', 'github-copilot', 'codespaces', 'developer', 'features',
         'security', 'sitemap', 'education', 'mcp', 'users',
+        // 市场/文档类页面：形如 /<owner>/<repo>，但没有任何 analytics-location 或
+        // repository_nwo 元数据，路径回退会把它们当成仓库页（advisories 见 #591）
+        'advisories', 'customer-stories', 'readme',
+        // 营销/文档类两段式页面：/about/careers、/resources/articles、
+        // /enterprise/startups 同样没有仓库元数据，回退也会误判成仓库页
+        'about', 'resources', 'enterprise', 'enterprises',
     ]);
 
     /**
@@ -848,14 +854,29 @@
     function traverseNode(rootNode) {
         const start = performance.now();
 
+        // 忽略选择器在遍历期间不变，提到过滤器外，避免每个节点都读一遍配置
+        const ignoreSelectors = State.pageConfig.ignoreSelectors;
+
+        const isElementRoot = rootNode.nodeType === Node.ELEMENT_NODE;
+        const isTextRoot = rootNode.nodeType === Node.TEXT_NODE;
+        const contextElement = isElementRoot ? rootNode : (isTextRoot ? rootNode.parentElement : null);
+        // TreeWalker 不访问 rootNode 本身，入口处补查自身及祖先
+        if (contextElement) {
+            if (ignoreSelectors && contextElement.closest?.(ignoreSelectors)) return;
+            for (let ancestor = contextElement; ancestor; ancestor = ancestor.parentElement) {
+                if (isBreadcrumbIdentifierLink(ancestor)) return;
+            }
+        }
+
         // 文本节点直接处理
-        if (rootNode.nodeType === Node.TEXT_NODE) {
+        if (isTextRoot) {
             handleTextNode(rootNode);
             return;
         }
 
-        // 忽略选择器在遍历期间不变，提到过滤器外，避免每个节点都读一遍配置
-        const ignoreSelectors = State.pageConfig.ignoreSelectors;
+        if (isElementRoot) {
+            handleElementNode(rootNode);
+        }
 
         // 创建TreeWalker遍历节点树
         const treeWalker = document.createTreeWalker(
